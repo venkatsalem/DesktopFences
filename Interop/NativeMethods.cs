@@ -11,6 +11,11 @@ internal static partial class NativeMethods
     // ─── Window Messages ───────────────────────────────────────────────
     public const uint WM_DESTROY = 0x0002;
     public const uint WM_SIZE = 0x0005;
+    public const uint WM_SETFONT = 0x0030;
+    public const uint WM_GETMINMAXINFO = 0x0024;
+    public const uint WM_GETTEXT = 0x000D;
+    public const uint WM_GETTEXTLENGTH = 0x000E;
+    public const uint WM_SETTEXT = 0x000C;
     public const uint WM_PAINT = 0x000F;
     public const uint WM_CLOSE = 0x0010;
     public const uint WM_ERASEBKGND = 0x0014;
@@ -20,6 +25,10 @@ internal static partial class NativeMethods
     public const uint WM_CHAR = 0x0102;
     public const uint WM_COMMAND = 0x0111;
     public const uint WM_TIMER = 0x0113;
+    public const uint WM_CTLCOLOREDIT = 0x0133;
+    public const uint WM_CTLCOLORBTN = 0x0135;
+    public const uint WM_CTLCOLORDLG = 0x0136;
+    public const uint WM_CTLCOLORSTATIC = 0x0138;
     public const uint WM_MOUSEMOVE = 0x0200;
     public const uint WM_LBUTTONDOWN = 0x0201;
     public const uint WM_LBUTTONUP = 0x0202;
@@ -145,6 +154,23 @@ internal static partial class NativeMethods
         public int Bottom;
         public readonly int Width => Right - Left;
         public readonly int Height => Bottom - Top;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MINMAXINFO
+    {
+        public POINT ptReserved;
+        public POINT ptMaxSize;
+        public POINT ptMaxPosition;
+        public POINT ptMinTrackSize;
+        public POINT ptMaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct INITCOMMONCONTROLSEX
+    {
+        public uint dwSize;
+        public uint dwICC;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -412,6 +438,38 @@ internal static partial class NativeMethods
     public static partial bool PostMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 
     [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool MoveWindow(IntPtr hWnd, int X, int Y, int nWidth, int nHeight, [MarshalAs(UnmanagedType.Bool)] bool bRepaint);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool AdjustWindowRectExForDpi(ref RECT lpRect, uint dwStyle, [MarshalAs(UnmanagedType.Bool)] bool bMenu, uint dwExStyle, uint dpi);
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial IntPtr SendMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, string? lParam);
+
+    [LibraryImport("user32.dll")]
+    public static partial IntPtr SendMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool EnableWindow(IntPtr hWnd, [MarshalAs(UnmanagedType.Bool)] bool bEnable);
+
+    [LibraryImport("user32.dll")]
+    public static partial IntPtr SetFocus(IntPtr hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsDialogMessageW(IntPtr hDlg, ref MSG lpMsg);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindow(IntPtr hWnd);
+
+    [LibraryImport("user32.dll")]
+    public static partial short GetKeyState(int nVirtKey);
+
+    [LibraryImport("user32.dll")]
     public static partial uint GetDpiForWindow(IntPtr hwnd);
 
     [LibraryImport("user32.dll")]
@@ -477,6 +535,9 @@ internal static partial class NativeMethods
 
     [LibraryImport("gdi32.dll")]
     public static partial uint SetTextColor(IntPtr hdc, uint color);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial uint SetBkColor(IntPtr hdc, uint color);
 
     [LibraryImport("gdi32.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial IntPtr CreateFontW(int cHeight, int cWidth, int cEscapement, int cOrientation,
@@ -564,6 +625,15 @@ internal static partial class NativeMethods
 
     [LibraryImport("dwmapi.dll")]
     public static partial int DwmEnableBlurBehindWindow(IntPtr hWnd, ref DWM_BLURBEHIND pBlurBehind);
+
+    // ─── ComCtl32 & UxTheme ────────────────────────────────────────────
+
+    [LibraryImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool InitCommonControlsEx(ref INITCOMMONCONTROLSEX lpInitCtrls);
+
+    [LibraryImport("uxtheme.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int SetWindowTheme(IntPtr hwnd, string? pszSubAppName, string? pszSubIdList);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MARGINS

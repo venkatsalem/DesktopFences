@@ -259,7 +259,8 @@ internal sealed class OverlayWindow : IDisposable
             _input?.CurrentHover,
             _input?.EditingFence,
             _input?.EditText,
-            _input?.EditCursorPos ?? 0);
+            _input?.EditCursorPos ?? 0,
+            _input?.ActiveShortcutDrag);
     }
 
     private void SaveConfig()

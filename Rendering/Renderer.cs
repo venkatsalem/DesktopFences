@@ -67,7 +67,14 @@ internal sealed class Renderer : IDisposable
         }
     }
 
-    public void Render(IntPtr hwnd, AppConfig config, HitTestInfo? hover, FenceData? editingFence, string? editText, int editCursorPos)
+    public void Render(
+        IntPtr hwnd,
+        AppConfig config,
+        HitTestInfo? hover,
+        FenceData? editingFence,
+        string? editText,
+        int editCursorPos,
+        ShortcutDragPreview? dragPreview = null)
     {
         if (_memDC == IntPtr.Zero) return;
 
@@ -76,7 +83,14 @@ internal sealed class Renderer : IDisposable
 
         foreach (var fence in config.Fences)
         {
-            DrawFence(fence, config.EditMode, hover, editingFence, editText, editCursorPos);
+            DrawFence(fence, config.EditMode, hover, editingFence, editText, editCursorPos, dragPreview);
+        }
+
+        if (dragPreview is ShortcutDragPreview drag &&
+            drag.SourceIndex >= 0 &&
+            drag.SourceIndex < drag.SourceFence.Shortcuts.Count)
+        {
+            DrawShortcutDragGhost(drag.SourceFence.Shortcuts[drag.SourceIndex], drag.MouseX, drag.MouseY);
         }
 
         // Update the layered window
@@ -109,7 +123,14 @@ internal sealed class Renderer : IDisposable
         }
     }
 
-    private void DrawFence(FenceData fence, bool editMode, HitTestInfo? hover, FenceData? editingFence, string? editText, int editCursorPos)
+    private void DrawFence(
+        FenceData fence,
+        bool editMode,
+        HitTestInfo? hover,
+        FenceData? editingFence,
+        string? editText,
+        int editCursorPos,
+        ShortcutDragPreview? dragPreview)
     {
         int displayHeight = fence.DisplayHeight;
         int x = fence.X, y = fence.Y, w = fence.Width, h = displayHeight;
@@ -153,22 +174,43 @@ internal sealed class Renderer : IDisposable
         // If collapsed, don't draw shortcuts
         if (fence.Collapsed) return;
 
-        // Draw shortcuts
+        // Draw shortcuts using resolved (Col, Row) grid slots
         int contentTop = y + FenceData.TitleBarHeight + 4;
         int contentLeft = x + FenceData.IconPadding;
-        int cols = Math.Max(1, (w - FenceData.IconPadding * 2) / FenceData.IconCellWidth);
+        int cols = fence.GetGridColumns();
+        var cells = fence.ResolveShortcutCells();
+        int maxUsedRow = -1;
+
+        // Show target grid cell drop indicator when dragging a shortcut over this fence
+        if (dragPreview is ShortcutDragPreview drag && drag.TargetFence == fence)
+        {
+            int tx = contentLeft + drag.TargetCol * FenceData.IconCellWidth;
+            int ty = contentTop + drag.TargetRow * FenceData.IconCellHeight;
+            if (tx + FenceData.IconCellWidth <= x + w && ty + FenceData.IconCellHeight <= y + h)
+            {
+                DrawRoundedRectFilled(tx, ty, FenceData.IconCellWidth, FenceData.IconCellHeight, 6, 0x38, 100, 150, 255);
+                DrawRoundedRectOutline(tx, ty, FenceData.IconCellWidth, FenceData.IconCellHeight, 6, 0xC8, 110, 165, 255);
+            }
+        }
 
         for (int i = 0; i < fence.Shortcuts.Count; i++)
         {
             var sc = fence.Shortcuts[i];
-            int col = i % cols;
-            int row = i / cols;
+            var (col, row) = cells[i];
+            if (row > maxUsedRow) maxUsedRow = row;
+
+            if (col >= cols) continue;
             int ix = contentLeft + col * FenceData.IconCellWidth;
             int iy = contentTop + row * FenceData.IconCellHeight;
 
-            if (iy + FenceData.IconCellHeight > y + h) break; // clip
+            if (iy + FenceData.IconCellHeight > y + h) continue; // clip
 
-            bool scHovered = isHovered && hover?.ShortcutIndex == i;
+            bool isBeingDragged = dragPreview is ShortcutDragPreview dp &&
+                                  dp.SourceFence == fence &&
+                                  dp.SourceIndex == i;
+            if (isBeingDragged) continue;
+
+            bool scHovered = dragPreview == null && isHovered && hover?.ShortcutIndex == i;
 
             // Highlight hovered shortcut
             if (scHovered)
@@ -176,43 +218,15 @@ internal sealed class Renderer : IDisposable
                 DrawRoundedRectFilled(ix, iy, FenceData.IconCellWidth, FenceData.IconCellHeight, 6, 0x40, 80, 120, 200);
             }
 
-            // Draw icon centered in cell
-            int iconX = ix + (FenceData.IconCellWidth - FenceData.IconSize) / 2;
-            int iconY = iy + 4;
-
-            if (sc.CachedIcon != IntPtr.Zero)
-            {
-                // Use manual pixel compositing — DrawIconEx corrupts alpha on premultiplied DIBs
-                DrawIconManual(sc.CachedIcon, iconX, iconY, FenceData.IconSize, FenceData.IconSize);
-            }
-            else
-            {
-                // Placeholder square
-                DrawRoundedRectFilled(iconX + 4, iconY + 4,
-                    FenceData.IconSize - 8, FenceData.IconSize - 8, 4, 0x80, 100, 100, 130);
-            }
-
-            // Draw shortcut name below icon — up to 2 lines with word wrap
-            var nameFont = SelectObject(_memDC, _smallFont);
-            int maxTextW = FenceData.IconCellWidth - 4;
-            int textTopY = iconY + FenceData.IconSize + 4;
-            DrawWrappedName(_memDC, sc.Name, ix + 2, textTopY, maxTextW, FenceData.IconCellWidth);
-            SelectObject(_memDC, nameFont);
+            DrawShortcutCell(sc, ix, iy);
         }
 
         // Draw note text below shortcuts (or in body if no shortcuts)
         if (!string.IsNullOrEmpty(fence.NoteText))
         {
-            int noteTop;
-            if (fence.Shortcuts.Count > 0)
-            {
-                int totalRows = (fence.Shortcuts.Count + cols - 1) / cols;
-                noteTop = contentTop + totalRows * FenceData.IconCellHeight + 4;
-            }
-            else
-            {
-                noteTop = contentTop + 4;
-            }
+            int noteTop = maxUsedRow >= 0
+                ? contentTop + (maxUsedRow + 1) * FenceData.IconCellHeight + 4
+                : contentTop + 4;
 
             var noteFont = SelectObject(_memDC, _noteFont);
             DrawNoteText(fence.NoteText, x + 12, noteTop, w - 24, y + h - noteTop - 8);
@@ -230,6 +244,37 @@ internal sealed class Renderer : IDisposable
                 SetPixelAlpha(gx + 8, gy + i * 4, 0x80, 150, 150, 160);
             }
         }
+    }
+
+    private void DrawShortcutCell(ShortcutItem sc, int ix, int iy)
+    {
+        int iconX = ix + (FenceData.IconCellWidth - FenceData.IconSize) / 2;
+        int iconY = iy + 4;
+
+        if (sc.CachedIcon != IntPtr.Zero)
+        {
+            DrawIconManual(sc.CachedIcon, iconX, iconY, FenceData.IconSize, FenceData.IconSize);
+        }
+        else
+        {
+            DrawRoundedRectFilled(iconX + 4, iconY + 4,
+                FenceData.IconSize - 8, FenceData.IconSize - 8, 4, 0x80, 100, 100, 130);
+        }
+
+        var nameFont = SelectObject(_memDC, _smallFont);
+        int maxTextW = FenceData.IconCellWidth - 4;
+        int textTopY = iconY + FenceData.IconSize + 4;
+        DrawWrappedName(_memDC, sc.Name, ix + 2, textTopY, maxTextW, FenceData.IconCellWidth);
+        SelectObject(_memDC, nameFont);
+    }
+
+    private void DrawShortcutDragGhost(ShortcutItem sc, int mx, int my)
+    {
+        int ix = mx - FenceData.IconCellWidth / 2;
+        int iy = my - FenceData.IconCellHeight / 2;
+        DrawRoundedRectFilled(ix, iy, FenceData.IconCellWidth, FenceData.IconCellHeight, 6, 0x55, 65, 110, 190);
+        DrawRoundedRectOutline(ix, iy, FenceData.IconCellWidth, FenceData.IconCellHeight, 6, 0xA0, 120, 175, 255);
+        DrawShortcutCell(sc, ix, iy);
     }
 
     /// <summary>

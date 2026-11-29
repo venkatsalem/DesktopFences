@@ -5,9 +5,8 @@ using static DesktopFences.Interop.NativeMethods;
 namespace DesktopFences.Core;
 
 /// <summary>
-/// A minimal Win32 text input dialog using raw CreateWindowEx.
-/// No WinForms, no WPF, no XAML. Pure P/Invoke.
-/// Zero network connections.
+/// A Win32 single-line text input dialog using pure CreateWindowExW + Common Controls v6.
+/// DPI-aware client layout and Windows 11 dark styling. Zero network connections.
 /// </summary>
 internal static partial class TextInputDialog
 {
@@ -16,50 +15,31 @@ internal static partial class TextInputDialog
     private const string ButtonClassName = "BUTTON";
 
     private static string? _result;
-    private static IntPtr _editHwnd;
     private static IntPtr _dialogHwnd;
+    private static IntPtr _lblHwnd;
+    private static IntPtr _editHwnd;
+    private static IntPtr _okBtnHwnd;
+    private static IntPtr _cancelBtnHwnd;
     private static bool _registered;
     private static WndProc? _dlgProc;
 
-    // Edit control styles
+    // Styles
     private const uint WS_CHILD = 0x40000000;
     private const uint WS_BORDER = 0x00800000;
     private const uint WS_TABSTOP = 0x00010000;
     private const uint ES_AUTOHSCROLL = 0x0080;
     private const uint BS_PUSHBUTTON = 0x0000;
     private const uint BS_DEFPUSHBUTTON = 0x0001;
-
-    // Window messages
-    private const uint WM_SETFONT = 0x0030;
-    private const uint WM_GETTEXT = 0x000D;
-    private const uint WM_GETTEXTLENGTH = 0x000E;
-    private const uint WM_SETTEXT = 0x000C;
-    private const uint BN_CLICKED = 0;
     private const uint WS_CAPTION = 0x00C00000;
     private const uint WS_SYSMENU = 0x00080000;
     private const uint WS_OVERLAPPED = 0x00000000;
+    private const uint WS_EX_CLIENTEDGE = 0x00000200;
 
-    // P/Invoke unique to this file (not shared in NativeMethods)
-    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial IntPtr SendMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, string? lParam);
-
-    [LibraryImport("user32.dll")]
-    private static partial IntPtr SendMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
-
-    [LibraryImport("user32.dll")]
-    private static partial IntPtr EnableWindow(IntPtr hWnd, int bEnable);
-
-    [LibraryImport("user32.dll")]
-    private static partial IntPtr SetFocus(IntPtr hWnd);
-
-    [LibraryImport("user32.dll")]
-    private static partial int IsDialogMessageW(IntPtr hDlg, ref MSG lpMsg);
-
-    [LibraryImport("user32.dll")]
-    private static partial int IsWindow(IntPtr hWnd);
+    private const uint DialogStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
 
     public static string? Show(IntPtr owner, string title, string prompt, string defaultValue = "")
     {
+        Win32DialogHelper.EnsureCommonControls();
         _result = null;
         var hInstance = GetModuleHandleW(IntPtr.Zero);
 
@@ -74,144 +54,165 @@ internal static partial class TextInputDialog
                 lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_dlgProc),
                 hInstance = hInstance,
                 hCursor = LoadCursorW(IntPtr.Zero, IDC_ARROW),
-                hbrBackground = new IntPtr(16), // COLOR_BTNFACE + 1
+                hbrBackground = Win32DialogHelper.DialogBrush,
                 lpszClassName = classNamePtr
             };
             RegisterClassExW(ref wc);
             _registered = true;
         }
 
-        // Center on screen
-        int sw = GetSystemMetrics(0);
-        int sh = GetSystemMetrics(1);
-        int dw = 400, dh = 160;
-        int dx = (sw - dw) / 2;
-        int dy = (sh - dh) / 2;
-
         _dialogHwnd = CreateWindowExW(0, DialogClassName, title,
-            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-            dx, dy, dw, dh,
+            DialogStyle,
+            0, 0, 420, 145,
             owner, IntPtr.Zero, hInstance, IntPtr.Zero);
 
-        if (_dialogHwnd == IntPtr.Zero) return null;
+        if (_dialogHwnd == IntPtr.Zero)
+            return null;
 
-        // Create prompt label (STATIC)
-        var lblHwnd = CreateWindowExW(0, "STATIC", prompt,
+        Win32DialogHelper.ApplyDarkTitleBar(_dialogHwnd);
+        Win32DialogHelper.SizeAndCenterDialog(_dialogHwnd, 420, 134, DialogStyle, 0);
+
+        _lblHwnd = CreateWindowExW(0, "STATIC", prompt,
             WS_CHILD | WS_VISIBLE,
-            12, 12, dw - 40, 20,
+            0, 0, 100, 20,
             _dialogHwnd, IntPtr.Zero, hInstance, IntPtr.Zero);
 
-        // Create edit box
-        _editHwnd = CreateWindowExW(0x200, EditClassName, defaultValue, // WS_EX_CLIENTEDGE
+        _editHwnd = CreateWindowExW(WS_EX_CLIENTEDGE, EditClassName, defaultValue,
             WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
-            12, 38, dw - 40, 24,
+            0, 0, 100, 26,
             _dialogHwnd, IntPtr.Zero, hInstance, IntPtr.Zero);
 
-        // Create OK button (id = 1)
-        CreateWindowExW(0, ButtonClassName, "OK",
+        _okBtnHwnd = CreateWindowExW(0, ButtonClassName, "OK",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-            dw - 190, dh - 65, 80, 28,
+            0, 0, 88, 30,
             _dialogHwnd, new IntPtr(1), hInstance, IntPtr.Zero);
 
-        // Create Cancel button (id = 2)
-        CreateWindowExW(0, ButtonClassName, "Cancel",
+        _cancelBtnHwnd = CreateWindowExW(0, ButtonClassName, "Cancel",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-            dw - 100, dh - 65, 80, 28,
+            0, 0, 88, 30,
             _dialogHwnd, new IntPtr(2), hInstance, IntPtr.Zero);
 
-        // Set font on all controls
-        var font = CreateFontW(-14, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
-        SendMessageW(lblHwnd, WM_SETFONT, font, new IntPtr(1));
-        SendMessageW(_editHwnd, WM_SETFONT, font, new IntPtr(1));
+        float scale = Win32DialogHelper.GetScaleFactor(_dialogHwnd);
+        var font = Win32DialogHelper.CreateUiFont(scale, 14);
+        Win32DialogHelper.ApplyControlStyle(_lblHwnd, font);
+        Win32DialogHelper.ApplyControlStyle(_editHwnd, font);
+        Win32DialogHelper.ApplyControlStyle(_okBtnHwnd, font);
+        Win32DialogHelper.ApplyControlStyle(_cancelBtnHwnd, font);
 
-        // Set focus and select text
+        LayoutControls(_dialogHwnd);
+
+        ShowWindow(_dialogHwnd, 5); // SW_SHOW
+        UpdateWindow(_dialogHwnd);
+
         SetFocus(_editHwnd);
         SendMessageW(_editHwnd, 0x00B1, IntPtr.Zero, new IntPtr(-1)); // EM_SETSEL
 
-        // Disable owner
-        if (owner != IntPtr.Zero) EnableWindow(owner, 0); // FALSE
+        if (owner != IntPtr.Zero) EnableWindow(owner, false);
 
-        // Modal message loop
         while (GetMessageW(out var msg, IntPtr.Zero, 0, 0))
         {
-            if (msg.message == WM_CLOSE || IsWindow(_dialogHwnd) == 0)
+            if (msg.message == WM_CLOSE || !IsWindow(_dialogHwnd))
                 break;
 
-            if (IsDialogMessageW(_dialogHwnd, ref msg) == 0)
+            if (msg.message == WM_KEYDOWN && (int)msg.wParam == 0x1B) // VK_ESCAPE
+            {
+                CloseCancel(_dialogHwnd);
+                continue;
+            }
+
+            if (!IsDialogMessageW(_dialogHwnd, ref msg))
             {
                 TranslateMessage(ref msg);
                 DispatchMessageW(ref msg);
             }
         }
 
-        // Re-enable owner
-        if (owner != IntPtr.Zero) EnableWindow(owner, 1); // TRUE
+        if (owner != IntPtr.Zero) EnableWindow(owner, true);
 
         DeleteObject(font);
         return _result;
     }
 
+    private static void LayoutControls(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero || _editHwnd == IntPtr.Zero) return;
+        if (!GetClientRect(hWnd, out var rc)) return;
+
+        float scale = Win32DialogHelper.GetScaleFactor(hWnd);
+        int cw = rc.Width;
+        int ch = rc.Height;
+        int margin = Win32DialogHelper.Scale(14, scale);
+        int gap = Win32DialogHelper.Scale(8, scale);
+        int lblH = Win32DialogHelper.Scale(20, scale);
+        int editH = Win32DialogHelper.Scale(28, scale);
+        int btnW = Win32DialogHelper.Scale(88, scale);
+        int btnH = Win32DialogHelper.Scale(30, scale);
+
+        int contentW = Math.Max(80, cw - margin * 2);
+        MoveWindow(_lblHwnd, margin, margin, contentW, lblH, true);
+        MoveWindow(_editHwnd, margin, margin + lblH + Win32DialogHelper.Scale(6, scale), contentW, editH, true);
+
+        int btnY = Math.Max(margin + lblH + editH + Win32DialogHelper.Scale(14, scale), ch - margin - btnH);
+        int cancelX = Math.Max(margin, cw - margin - btnW);
+        int okX = Math.Max(margin, cancelX - gap - btnW);
+
+        MoveWindow(_okBtnHwnd, okX, btnY, btnW, btnH, true);
+        MoveWindow(_cancelBtnHwnd, cancelX, btnY, btnW, btnH, true);
+    }
+
+    private static void CloseOk(IntPtr hWnd)
+    {
+        _result = Win32DialogHelper.ReadEditText(_editHwnd);
+        DestroyWindow(hWnd);
+        _dialogHwnd = IntPtr.Zero;
+    }
+
+    private static void CloseCancel(IntPtr hWnd)
+    {
+        _result = null;
+        DestroyWindow(hWnd);
+        _dialogHwnd = IntPtr.Zero;
+    }
+
     private static IntPtr DlgWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
+        var colorBrush = Win32DialogHelper.HandleCtlColor(msg, wParam, lParam, IntPtr.Zero);
+        if (colorBrush != IntPtr.Zero)
+            return colorBrush;
+
         switch (msg)
         {
+            case WM_SIZE:
+                LayoutControls(hWnd);
+                return IntPtr.Zero;
+
             case WM_COMMAND:
             {
                 int id = (int)(wParam.ToInt64() & 0xFFFF);
-
-                if (id == 1) // OK
+                if (id == 1)
                 {
-                    // Get text from edit
-                    int len = (int)SendMessageW(_editHwnd, WM_GETTEXTLENGTH, IntPtr.Zero, IntPtr.Zero);
-                    if (len > 0)
-                    {
-                        var buffer = new char[len + 1];
-                        unsafe
-                        {
-                            fixed (char* p = buffer)
-                            {
-                                SendMessageW(_editHwnd, WM_GETTEXT, new IntPtr(len + 1), (IntPtr)p);
-                            }
-                        }
-                        _result = new string(buffer, 0, len);
-                    }
-                    else
-                    {
-                        _result = "";
-                    }
-                    DestroyWindow(hWnd);
-                    _dialogHwnd = IntPtr.Zero;
+                    CloseOk(hWnd);
                     return IntPtr.Zero;
                 }
-                else if (id == 2) // Cancel
+                if (id == 2)
                 {
-                    _result = null;
-                    DestroyWindow(hWnd);
-                    _dialogHwnd = IntPtr.Zero;
+                    CloseCancel(hWnd);
                     return IntPtr.Zero;
                 }
                 break;
             }
 
             case WM_CLOSE:
-                _result = null;
-                DestroyWindow(hWnd);
-                _dialogHwnd = IntPtr.Zero;
+                CloseCancel(hWnd);
                 return IntPtr.Zero;
 
             case WM_DESTROY:
+                _lblHwnd = IntPtr.Zero;
+                _editHwnd = IntPtr.Zero;
+                _okBtnHwnd = IntPtr.Zero;
+                _cancelBtnHwnd = IntPtr.Zero;
                 PostQuitMessage(0);
                 return IntPtr.Zero;
-
-            case WM_KEYDOWN:
-                if ((int)wParam == 0x1B) // VK_ESCAPE
-                {
-                    _result = null;
-                    DestroyWindow(hWnd);
-                    _dialogHwnd = IntPtr.Zero;
-                    return IntPtr.Zero;
-                }
-                break;
         }
 
         return DefWindowProcW(hWnd, msg, wParam, lParam);

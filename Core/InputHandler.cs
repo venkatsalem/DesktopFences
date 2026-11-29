@@ -25,8 +25,10 @@ internal sealed class InputHandler
 
     // Shortcut drag
     private bool _isDraggingShortcut;
+    private bool _shortcutDragMoved;
     private FenceData? _shortcutSourceFence;
     private int _shortcutSourceIndex = -1;
+    private int _shortcutDragStartX, _shortcutDragStartY;
     private int _shortcutDragX, _shortcutDragY;
 
     // Title editing
@@ -44,6 +46,31 @@ internal sealed class InputHandler
     public FenceData? EditingFence => _isEditingTitle ? _editingFence : null;
     public string? EditText => _isEditingTitle ? _editText : null;
     public int EditCursorPos => _editCursorPos;
+
+    public ShortcutDragPreview? ActiveShortcutDrag
+    {
+        get
+        {
+            if (!_isDraggingShortcut || !_shortcutDragMoved || _shortcutSourceFence == null || _shortcutSourceIndex < 0)
+                return null;
+
+            var targetFence = FindFenceAtPoint(_shortcutDragX, _shortcutDragY);
+            int targetCol = 0;
+            int targetRow = 0;
+            if (targetFence != null)
+            {
+                (targetCol, targetRow) = targetFence.GetGridCellAtPoint(_shortcutDragX, _shortcutDragY);
+            }
+            return new ShortcutDragPreview(
+                _shortcutSourceFence,
+                _shortcutSourceIndex,
+                _shortcutDragX,
+                _shortcutDragY,
+                targetFence,
+                targetCol,
+                targetRow);
+        }
+    }
 
     private enum DragMode
     {
@@ -106,14 +133,16 @@ internal sealed class InputHandler
             {
                 int contentTop = f.Y + FenceData.TitleBarHeight + 4;
                 int contentLeft = f.X + FenceData.IconPadding;
-                int cols = Math.Max(1, (f.Width - FenceData.IconPadding * 2) / FenceData.IconCellWidth);
+                int cols = f.GetGridColumns();
+                var cells = f.ResolveShortcutCells();
 
                 for (int i = 0; i < f.Shortcuts.Count; i++)
                 {
-                    int col = i % cols;
-                    int row = i / cols;
+                    var (col, row) = cells[i];
+                    if (col >= cols) continue;
                     int ix = contentLeft + col * FenceData.IconCellWidth;
                     int iy = contentTop + row * FenceData.IconCellHeight;
+                    if (iy + FenceData.IconCellHeight > f.Y + dh) continue;
 
                     if (mx >= ix && mx < ix + FenceData.IconCellWidth &&
                         my >= iy && my < iy + FenceData.IconCellHeight)
@@ -210,7 +239,13 @@ internal sealed class InputHandler
         {
             _shortcutDragX = mx;
             _shortcutDragY = my;
-            _requestRedraw();
+            if (!_shortcutDragMoved &&
+                (Math.Abs(mx - _shortcutDragStartX) > 4 || Math.Abs(my - _shortcutDragStartY) > 4))
+            {
+                _shortcutDragMoved = true;
+            }
+            if (_shortcutDragMoved)
+                _requestRedraw();
             return;
         }
 
@@ -274,8 +309,11 @@ internal sealed class InputHandler
             if (hit.Zone == HitZone.Shortcut && hit.ShortcutIndex >= 0)
             {
                 _isDraggingShortcut = true;
+                _shortcutDragMoved = false;
                 _shortcutSourceFence = hit.Fence;
                 _shortcutSourceIndex = hit.ShortcutIndex;
+                _shortcutDragStartX = mx;
+                _shortcutDragStartY = my;
                 _shortcutDragX = mx;
                 _shortcutDragY = my;
                 SetCapture(_hwnd);
@@ -305,18 +343,41 @@ internal sealed class InputHandler
 
         if (_isDraggingShortcut && _shortcutSourceFence != null && _shortcutSourceIndex >= 0)
         {
+            bool didMove = _shortcutDragMoved;
             _isDraggingShortcut = false;
+            _shortcutDragMoved = false;
             ReleaseCapture();
 
-            // Find target fence
-            var hit = HitTest(mx, my);
-            if (hit.Fence != null && hit.Fence != _shortcutSourceFence)
+            if (didMove)
             {
-                // Move shortcut to target fence
-                var sc = _shortcutSourceFence.Shortcuts[_shortcutSourceIndex];
-                _shortcutSourceFence.Shortcuts.RemoveAt(_shortcutSourceIndex);
-                hit.Fence.Shortcuts.Add(sc);
-                _saveConfig();
+                var targetFence = FindFenceAtPoint(mx, my);
+                if (targetFence != null && _shortcutSourceIndex < _shortcutSourceFence.Shortcuts.Count)
+                {
+                    var (targetCol, targetRow) = targetFence.GetGridCellAtPoint(mx, my);
+                    if (targetFence == _shortcutSourceFence)
+                    {
+                        if (_shortcutSourceFence.MoveShortcutToCell(_shortcutSourceIndex, targetCol, targetRow))
+                            _saveConfig();
+                    }
+                    else
+                    {
+                        _shortcutSourceFence.MaterializeGridCells();
+                        targetFence.MaterializeGridCells();
+
+                        var sc = _shortcutSourceFence.Shortcuts[_shortcutSourceIndex];
+                        _shortcutSourceFence.Shortcuts.RemoveAt(_shortcutSourceIndex);
+
+                        bool targetOccupied = targetFence.Shortcuts.Any(s => s.Col == targetCol && s.Row == targetRow);
+                        if (targetOccupied)
+                        {
+                            (targetCol, targetRow) = targetFence.FindFirstFreeCell();
+                        }
+                        sc.Col = targetCol;
+                        sc.Row = targetRow;
+                        targetFence.Shortcuts.Add(sc);
+                        _saveConfig();
+                    }
+                }
             }
 
             _shortcutSourceFence = null;
@@ -375,27 +436,45 @@ internal sealed class InputHandler
         const nuint CMD_REMOVE_SHORTCUT = 7;
         const nuint CMD_EDIT_NOTE = 8;
         const nuint CMD_CLEAR_NOTE = 9;
+        const nuint CMD_OPEN_FILE_LOCATION = 10;
+        const nuint CMD_PACK_GRID = 11;
+        const nuint CMD_SORT_AZ = 12;
 
-        InsertMenuW(menu, 0, MF_STRING, CMD_NEW_FENCE, "New Fence");
-        InsertMenuW(menu, 1, MF_SEPARATOR, 0, null);
+        uint menuPos = 0;
+        InsertMenuW(menu, menuPos++, MF_STRING, CMD_NEW_FENCE, "New Fence");
+        InsertMenuW(menu, menuPos++, MF_SEPARATOR, 0, null);
 
+        bool canOpenFileLocation = false;
         if (hit.Fence != null)
         {
-            InsertMenuW(menu, 2, MF_STRING, CMD_RENAME, "Rename Fence");
-            InsertMenuW(menu, 3, MF_STRING, CMD_DELETE, "Delete Fence");
-            InsertMenuW(menu, 4, MF_SEPARATOR, 0, null);
-            InsertMenuW(menu, 5, MF_STRING, CMD_ADD_SHORTCUT, "Add File Shortcut...");
-            InsertMenuW(menu, 6, MF_STRING, CMD_ADD_FOLDER, "Add Folder Shortcut...");
-            InsertMenuW(menu, 7, MF_STRING, CMD_ADD_URL, "Add URL Shortcut...");
-            InsertMenuW(menu, 8, MF_SEPARATOR, 0, null);
-            InsertMenuW(menu, 9, MF_STRING, CMD_EDIT_NOTE, "Edit Note...");
+            InsertMenuW(menu, menuPos++, MF_STRING, CMD_RENAME, "Rename Fence");
+            InsertMenuW(menu, menuPos++, MF_STRING, CMD_DELETE, "Delete Fence");
+            InsertMenuW(menu, menuPos++, MF_SEPARATOR, 0, null);
+            InsertMenuW(menu, menuPos++, MF_STRING, CMD_ADD_SHORTCUT, "Add File Shortcut...");
+            InsertMenuW(menu, menuPos++, MF_STRING, CMD_ADD_FOLDER, "Add Folder Shortcut...");
+            InsertMenuW(menu, menuPos++, MF_STRING, CMD_ADD_URL, "Add URL Shortcut...");
+            if (hit.Fence.Shortcuts.Count > 1)
+            {
+                InsertMenuW(menu, menuPos++, MF_SEPARATOR, 0, null);
+                InsertMenuW(menu, menuPos++, MF_STRING, CMD_PACK_GRID, "Auto-Arrange Grid");
+                InsertMenuW(menu, menuPos++, MF_STRING, CMD_SORT_AZ, "Sort Icons A–Z");
+            }
+            InsertMenuW(menu, menuPos++, MF_SEPARATOR, 0, null);
+            InsertMenuW(menu, menuPos++, MF_STRING, CMD_EDIT_NOTE, "Edit Note...");
             if (!string.IsNullOrEmpty(hit.Fence.NoteText))
-                InsertMenuW(menu, 10, MF_STRING, CMD_CLEAR_NOTE, "Clear Note");
+                InsertMenuW(menu, menuPos++, MF_STRING, CMD_CLEAR_NOTE, "Clear Note");
 
             if (hit.Zone == HitZone.Shortcut && hit.ShortcutIndex >= 0)
             {
-                InsertMenuW(menu, 11, MF_SEPARATOR, 0, null);
-                InsertMenuW(menu, 12, MF_STRING, CMD_REMOVE_SHORTCUT, "Remove Shortcut");
+                var clickedSc = hit.Fence.Shortcuts[hit.ShortcutIndex];
+                canOpenFileLocation =
+                    !string.Equals(clickedSc.Type, "url", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(clickedSc.Target);
+
+                InsertMenuW(menu, menuPos++, MF_SEPARATOR, 0, null);
+                if (canOpenFileLocation)
+                    InsertMenuW(menu, menuPos++, MF_STRING, CMD_OPEN_FILE_LOCATION, "Open File Location");
+                InsertMenuW(menu, menuPos++, MF_STRING, CMD_REMOVE_SHORTCUT, "Remove Shortcut");
             }
         }
 
@@ -432,6 +511,16 @@ internal sealed class InputHandler
             case CMD_ADD_URL when hit.Fence != null:
                 AddUrlShortcut(hit.Fence);
                 break;
+            case CMD_PACK_GRID when hit.Fence != null:
+                hit.Fence.PackGrid(sortByName: false);
+                _saveConfig();
+                _requestRedraw();
+                break;
+            case CMD_SORT_AZ when hit.Fence != null:
+                hit.Fence.PackGrid(sortByName: true);
+                _saveConfig();
+                _requestRedraw();
+                break;
             case CMD_EDIT_NOTE when hit.Fence != null:
                 EditFenceNote(hit.Fence);
                 break;
@@ -439,6 +528,9 @@ internal sealed class InputHandler
                 hit.Fence.NoteText = null;
                 _saveConfig();
                 _requestRedraw();
+                break;
+            case CMD_OPEN_FILE_LOCATION when canOpenFileLocation && hit.Fence != null && hit.ShortcutIndex >= 0:
+                OpenFileLocation(hit.Fence.Shortcuts[hit.ShortcutIndex]);
                 break;
             case CMD_REMOVE_SHORTCUT when hit.Fence != null && hit.ShortcutIndex >= 0:
                 var removedSc = hit.Fence.Shortcuts[hit.ShortcutIndex];
@@ -546,6 +638,38 @@ internal sealed class InputHandler
         _requestRedraw();
     }
 
+    private FenceData? FindFenceAtPoint(int mx, int my)
+    {
+        for (int fi = _config.Fences.Count - 1; fi >= 0; fi--)
+        {
+            var f = _config.Fences[fi];
+            int dh = f.DisplayHeight;
+            if (!f.Collapsed && mx >= f.X && mx <= f.X + f.Width && my >= f.Y + FenceData.TitleBarHeight && my <= f.Y + dh)
+                return f;
+        }
+        return null;
+    }
+
+    private static void PlaceShortcutAtFreeOrTargetCell(FenceData fence, ShortcutItem sc, (int col, int row)? preferredCell = null)
+    {
+        fence.MaterializeGridCells();
+        int col, row;
+        if (preferredCell is (int pc, int pr) &&
+            !fence.Shortcuts.Any(s => s.Col == pc && s.Row == pr))
+        {
+            col = pc;
+            row = pr;
+        }
+        else
+        {
+            (col, row) = fence.FindFirstFreeCell();
+        }
+        sc.Col = col;
+        sc.Row = row;
+        LoadShortcutIcon(sc);
+        fence.Shortcuts.Add(sc);
+    }
+
     private void AddFileShortcut(FenceData fence)
     {
         var path = ShowOpenFileDialog("All Files\0*.*\0Executables\0*.exe;*.lnk\0\0");
@@ -569,8 +693,7 @@ internal sealed class InputHandler
                 Target = resolvedPath,
                 Type = isDir ? "folder" : "file"
             };
-            LoadShortcutIcon(sc);
-            fence.Shortcuts.Add(sc);
+            PlaceShortcutAtFreeOrTargetCell(fence, sc);
             _saveConfig();
             _requestRedraw();
         }
@@ -590,8 +713,7 @@ internal sealed class InputHandler
                 Target = dir,
                 Type = "folder"
             };
-            LoadShortcutIcon(sc);
-            fence.Shortcuts.Add(sc);
+            PlaceShortcutAtFreeOrTargetCell(fence, sc);
             _saveConfig();
             _requestRedraw();
         }
@@ -608,8 +730,7 @@ internal sealed class InputHandler
                 Target = url,
                 Type = "url"
             };
-            LoadShortcutIcon(sc);
-            fence.Shortcuts.Add(sc);
+            PlaceShortcutAtFreeOrTargetCell(fence, sc);
             _saveConfig();
             _requestRedraw();
         }
@@ -857,8 +978,10 @@ internal sealed class InputHandler
                 Target = resolvedPath,
                 Type = type
             };
-            LoadShortcutIcon(sc);
-            targetFence.Shortcuts.Add(sc);
+            (int col, int row)? preferredCell = i == 0 && hit.Fence == targetFence
+                ? targetFence.GetGridCellAtPoint(pt.X, pt.Y)
+                : null;
+            PlaceShortcutAtFreeOrTargetCell(targetFence, sc, preferredCell);
         }
 
         DragFinish(hDrop);
@@ -983,6 +1106,50 @@ internal sealed class InputHandler
         catch
         {
             // Failed to launch — silently ignore
+        }
+    }
+
+    private static void OpenFileLocation(ShortcutItem sc)
+    {
+        try
+        {
+            var target = sc.Target?.Trim();
+            if (string.IsNullOrEmpty(target)) return;
+
+            if (target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                var resolved = ResolveLnkTarget(target);
+                if (!string.IsNullOrEmpty(resolved))
+                    target = resolved;
+            }
+
+            if (File.Exists(target) || (Directory.Exists(target) && Path.GetDirectoryName(target) != null))
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"/select,\"{target}\"",
+                    UseShellExecute = true
+                };
+                System.Diagnostics.Process.Start(psi);
+                return;
+            }
+
+            var folder = Directory.Exists(target) ? target : Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder))
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"\"{folder}\"",
+                    UseShellExecute = true
+                };
+                System.Diagnostics.Process.Start(psi);
+            }
+        }
+        catch
+        {
+            // Failed to open Explorer — silently ignore
         }
     }
 
