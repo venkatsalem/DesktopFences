@@ -104,7 +104,9 @@ The same hit-test is used for cursor updates, mouse interaction, and `WM_NCHITTE
 | `OverlayWindow.cs` | Window lifecycle + message routing | Window handle, renderer |
 | `InputHandler.cs` | Input state machine | AppConfig (fences, shortcuts) |
 | `Renderer.cs` | Pixel-level rendering | DIB bitmap memory |
-| `TrayIcon.cs` | Tray icon + tray menu | Tray notification data |
+| `TrayIcon.cs` | Tray icon + tray menu | Tray notification data, fence collapse state |
+| `DesktopFenceService.cs` | Desktop fence sync + folder watcher thread | The `kind:"desktop"` fence's shortcuts |
+| `DesktopIcons.cs` | Show/hide native Explorer icons | Visibility of Explorer's list view only |
 | `TextInputDialog.cs` | Modal text input | Dialog window handles |
 | `RegistryStartup.cs` | Startup registry key | HKCU Run key |
 | `Program.cs` | Entry point | Nothing directly |
@@ -145,6 +147,13 @@ The same hit-test is used for cursor updates, mouse interaction, and `WM_NCHITTE
 - Text rendering requires a post-processing step: GDI `TextOutW` writes RGB but leaves alpha at 0. `DrawAlphaText` detects new pixels and sets their alpha to the desired value.
 - Keep rendering event-driven. `RequestRedraw()` posts `WM_USER+2` and sets a `_needsRedraw` flag. Multiple calls within one message batch result in a single render.
 - **Never add a timer for rendering.** The only permitted timer use would be for animations, which are not currently implemented.
+
+### Desktop Fence Rules
+- The fence with `kind: "desktop"` is a *reference view* of the real desktop. Never move or delete desktop files from it. The only on-disk change allowed is an explicit user "Rename File..." (`DesktopFenceService.TryRename`), which is limited to files/folders directly in a desktop folder and never overwrites.
+- Each desktop item belongs to exactly one fence. `DesktopFenceService.Sync()` skips items already placed in another fence and purges items that no longer exist on the desktop.
+- Native icons are hidden only via `ShowWindow` on Explorer's `SysListView32` (volatile). Do **not** use Explorer's persistent "Show desktop icons" command — a crash could leave the user with no icons.
+- Only restore icons on exit/disable when `AppConfig.HideDesktopIcons` is true (never override a user's own Explorer setting).
+- Directory watching uses one background thread that only posts `WM_DESKTOP_CHANGED`; all state changes happen on the UI thread.
 
 ### State Management
 - All persistent state lives in `AppConfig` (defined in `FenceData.cs`).
@@ -245,6 +254,14 @@ No automated test framework is included (test frameworks would add dependencies 
 - [ ] Edit Mode toggle disables drag/resize
 - [ ] Start with Windows toggle writes/removes registry key
 - [ ] Exit from tray saves config and closes cleanly
+- [ ] Tray: Collapse All / Expand All Fences; Hide Fences toggles the overlay
+- [ ] Tray: "Show Desktop Icons in Fence" creates the Desktop fence and hides native icons; unchecking restores them
+- [ ] Exiting the app restores native icons; relaunching re-hides them if the option is on
+- [ ] New/deleted file on the desktop appears/disappears in the Desktop fence
+- [ ] Dragging a desktop item to another fence removes it from the Desktop fence; dragging back returns it
+- [ ] "Rename File..." on a desktop item renames the real file (extension kept, no overwrite); not offered for Recycle Bin/This PC or for shortcuts to files outside the desktop
+- [ ] Non-desktop shortcuts cannot be dropped into the Desktop fence; "Remove Shortcut" is not offered there
+- [ ] Restarting explorer.exe brings the tray icon back (and re-hides desktop icons if enabled)
 - [ ] Click on empty area passes through to desktop
 - [ ] Window stays behind all other windows at all times
 - [ ] Resolution change resizes the overlay correctly

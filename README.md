@@ -38,7 +38,8 @@ This application makes **zero network connections**. No telemetry, no update che
 - Automatic icon loading via `SHGetFileInfoW` with shell32.dll fallbacks
 
 ### System Integration
-- System tray icon with context menu (Edit Mode toggle, Start with Windows toggle, Exit)
+- System tray icon (custom app icon, re-added automatically if Explorer restarts) with menu: Edit Mode, Collapse/Expand All Fences, Hide Fences, Show Desktop Icons in Fence, Start with Windows, Exit
+- **Desktop fence** — a live view of your real desktop (user + Public Desktop folders, plus This PC / Recycle Bin / etc. as enabled in Windows). Drag items out into your own fences to organise them; files are never moved or deleted. The tray option "Show Desktop Icons in Fence" hides Explorer's native icons (volatile — nothing is written to Windows settings) so only your fences show
 - Always-on-bottom overlay that stays behind all other windows
 - Click-through on empty areas — desktop icons and wallpaper remain accessible
 - Responds to display resolution changes (`WM_DISPLAYCHANGE`)
@@ -92,6 +93,9 @@ DesktopFences/
   app.manifest                DPI awareness + Windows 11 compat
   Program.cs                  Entry point, single-instance mutex
 
+  Assets/
+    DesktopFences.ico         App + tray icon (regenerate with tools/make_icon.py)
+
   Interop/
     NativeMethods.cs          All Win32 P/Invoke declarations (~650 lines)
 
@@ -105,12 +109,14 @@ DesktopFences/
   Core/
     OverlayWindow.cs          Always-on-bottom layered window + WndProc dispatch
     InputHandler.cs           Mouse/keyboard: drag, resize, hit-testing, context menus
-    TrayIcon.cs               System tray icon with edit-mode toggle
+    TrayIcon.cs               System tray icon + menu
+    DesktopFenceService.cs    Desktop fence: mirrors the desktop folders, change watcher
+    DesktopIcons.cs           Shows/hides Explorer's native desktop icons (volatile)
     TextInputDialog.cs        Pure Win32 modal text input dialog
     RegistryStartup.cs        HKCU Run key management
 ```
 
-**10 source files, ~2,900 lines total. Zero external dependencies.**
+**~15 source files, ~5,000 lines total. Zero external dependencies.**
 
 ---
 
@@ -169,6 +175,10 @@ If the config file is corrupted or missing, the app creates a fresh default with
 | Rename a fence | Right-click fence > "Rename Fence" |
 | Delete a fence | Right-click fence > "Delete Fence" |
 | Toggle edit mode | System tray > "Edit Mode" (or double-click tray icon) |
+| Collapse / expand every fence | System tray > "Collapse All Fences" / "Expand All Fences" |
+| Hide every fence (quick clean desktop) | System tray > "Hide Fences" |
+| Replace desktop icons with a fence | System tray > "Show Desktop Icons in Fence" (checked = on) |
+| Organise a desktop item | Drag it from the Desktop fence into any fence (and back) |
 | Start with Windows | System tray > "Start with Windows" |
 | Exit | System tray > "Exit" |
 

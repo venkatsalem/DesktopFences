@@ -19,7 +19,11 @@ internal sealed class OverlayWindow : IDisposable
     private readonly Renderer _renderer;
     private InputHandler? _input;
     private TrayIcon? _tray;
+    private DesktopFenceService? _desktop;
     private bool _needsRedraw;
+    private bool _fencesHidden;
+    private uint _taskbarCreatedMsg;
+    private int _hideRetries;
     private int _screenWidth;
     private int _screenHeight;
 
@@ -28,6 +32,12 @@ internal sealed class OverlayWindow : IDisposable
     private static OverlayWindow? _instance;
 
     private const string ClassName = "DesktopFencesOverlay";
+
+    private const int SW_HIDE = 0;
+    private const int SW_SHOWNA = 8;
+    private const uint WM_TIMER = 0x0113;
+    private const nuint HideRetryTimerId = 1;
+    private const int HideRetryMax = 20;
 
     public OverlayWindow(AppConfig config)
     {
@@ -94,11 +104,27 @@ internal sealed class OverlayWindow : IDisposable
         _input = new InputHandler(_hwnd, _config, RequestRedraw, SaveConfig);
 
         // Create tray icon
-        _tray = new TrayIcon(_hwnd, _config, RequestRedraw, SaveConfig, ExitApp);
+        _taskbarCreatedMsg = RegisterWindowMessageW("TaskbarCreated");
+        _tray = new TrayIcon(_hwnd, _config, RequestRedraw, SaveConfig, ExitApp)
+        {
+            AreFencesHidden = () => _fencesHidden,
+            ToggleFencesHidden = () => SetFencesHidden(!_fencesHidden),
+            ToggleDesktopIcons = ToggleDesktopIcons
+        };
         _tray.Create();
 
         // Load icons for existing shortcuts
         _input.LoadAllIcons();
+
+        // Desktop fence: mirror the real desktop, and keep mirroring it as files come and go.
+        _desktop = new DesktopFenceService(_hwnd, _config, RequestRedraw, SaveConfig);
+        _input.DesktopFenceDeleted = OnDesktopFenceDeleted;
+        if (_config.HideDesktopIcons)
+            _desktop.EnsureFence(); // icons hidden => the fence must exist or they'd be unreachable
+        _desktop.Sync();
+        _desktop.StartWatching();
+        if (_config.HideDesktopIcons)
+            ApplyHiddenDesktopIcons();
 
         // Initialize renderer and do first draw
         _renderer.EnsureTarget(_hwnd, _screenWidth, _screenHeight);
@@ -118,6 +144,14 @@ internal sealed class OverlayWindow : IDisposable
 
     private IntPtr WndProcHandler(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
+        // Explorer (re)created the taskbar: our tray icon was wiped, and the desktop list view is new.
+        if (_taskbarCreatedMsg != 0 && msg == _taskbarCreatedMsg)
+        {
+            _tray?.Recreate();
+            if (_config.HideDesktopIcons) ApplyHiddenDesktopIcons();
+            return IntPtr.Zero;
+        }
+
         switch (msg)
         {
             case WM_PAINT:
@@ -212,6 +246,7 @@ internal sealed class OverlayWindow : IDisposable
                     SWP_NOACTIVATE);
                 _renderer.EnsureTarget(_hwnd, _screenWidth, _screenHeight);
                 Redraw();
+                if (_config.HideDesktopIcons) ApplyHiddenDesktopIcons();
                 return IntPtr.Zero;
             }
 
@@ -229,7 +264,24 @@ internal sealed class OverlayWindow : IDisposable
                     Redraw();
                 return IntPtr.Zero;
 
+            case DesktopFenceService.WM_DESKTOP_CHANGED:
+                // A file/folder appeared on or left the desktop folders.
+                _desktop?.Sync();
+                if (_config.HideDesktopIcons) ApplyHiddenDesktopIcons();
+                return IntPtr.Zero;
+
+            case WM_TIMER when wParam == (IntPtr)HideRetryTimerId:
+                // One-shot-ish retry: at login Explorer may not have created the desktop yet.
+                if (!_config.HideDesktopIcons || DesktopIcons.SetHidden(true) || ++_hideRetries >= HideRetryMax)
+                    KillTimer(_hwnd, HideRetryTimerId);
+                return IntPtr.Zero;
+
             case WM_DESTROY:
+                KillTimer(_hwnd, HideRetryTimerId);
+                _desktop?.Dispose();
+                // Give the user their normal desktop back when we quit. The setting stays on in the
+                // config, so the next launch hides the icons again.
+                if (_config.HideDesktopIcons) DesktopIcons.SetHidden(false);
                 _tray?.Dispose();
                 PostQuitMessage(0);
                 return IntPtr.Zero;
@@ -263,6 +315,53 @@ internal sealed class OverlayWindow : IDisposable
             _input?.ActiveShortcutDrag);
     }
 
+    /// <summary>Hides the native icons; if Explorer isn't ready yet, retries for a few seconds.</summary>
+    private void ApplyHiddenDesktopIcons()
+    {
+        if (DesktopIcons.SetHidden(true)) return;
+        _hideRetries = 0;
+        SetTimer(_hwnd, HideRetryTimerId, 1000, IntPtr.Zero);
+    }
+
+    /// <summary>Tray: moves the desktop icons into the Desktop fence (hiding Explorer's), or puts them back.</summary>
+    private void ToggleDesktopIcons()
+    {
+        if (_desktop == null) return;
+
+        if (!_config.HideDesktopIcons)
+        {
+            var fence = _desktop.EnsureFence();
+            fence.Expand();
+            SetFencesHidden(false); // the fence is now the only way to reach the icons
+            if (!DesktopIcons.SetHidden(true)) return; // desktop window not found: leave everything as it was
+            _config.HideDesktopIcons = true;
+        }
+        else
+        {
+            _config.HideDesktopIcons = false;
+            DesktopIcons.SetHidden(false);
+        }
+
+        SaveConfig();
+        RequestRedraw();
+    }
+
+    /// <summary>The Desktop fence was deleted: stop hiding Explorer's icons so they stay reachable.</summary>
+    private void OnDesktopFenceDeleted()
+    {
+        if (!_config.HideDesktopIcons) return;
+        _config.HideDesktopIcons = false;
+        DesktopIcons.SetHidden(false);
+        SaveConfig();
+    }
+
+    /// <summary>Tray: shows/hides the whole fence overlay (runtime only, not persisted).</summary>
+    private void SetFencesHidden(bool hidden)
+    {
+        _fencesHidden = hidden;
+        ShowWindow(_hwnd, hidden ? SW_HIDE : SW_SHOWNA);
+    }
+
     private void SaveConfig()
     {
         ConfigManager.Save(_config);
@@ -276,6 +375,7 @@ internal sealed class OverlayWindow : IDisposable
 
     public void Dispose()
     {
+        _desktop?.Dispose();
         _tray?.Dispose();
         _renderer.Dispose();
     }

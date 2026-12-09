@@ -106,6 +106,7 @@ internal static partial class NativeMethods
     public const uint MF_SEPARATOR = 0x0800;
     public const uint MF_CHECKED = 0x0008;
     public const uint MF_UNCHECKED = 0x0000;
+    public const uint MF_GRAYED = 0x0001;
     public const uint TPM_LEFTALIGN = 0x0000;
     public const uint TPM_RETURNCMD = 0x0100;
     public const uint TPM_NONOTIFY = 0x0080;
@@ -324,6 +325,28 @@ internal static partial class NativeMethods
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindowVisible(IntPtr hWnd);
+
+    public const uint MB_OK = 0x00000000;
+    public const uint MB_ICONWARNING = 0x00000030;
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int MessageBoxW(IntPtr hWnd, string lpText, string lpCaption, uint uType);
+
+    [LibraryImport("user32.dll")]
+    public static partial IntPtr GetShellWindow();
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial IntPtr FindWindowW(string? lpClassName, string? lpWindowName);
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial IntPtr FindWindowExW(IntPtr hwndParent, IntPtr hwndChildAfter, string? lpszClass, string? lpszWindow);
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial uint RegisterWindowMessageW(string lpString);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool UpdateWindow(IntPtr hWnd);
 
     [LibraryImport("user32.dll")]
@@ -498,6 +521,21 @@ internal static partial class NativeMethods
     [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial IntPtr ExtractIconW(IntPtr hInst, string lpszExeFileName, int nIconIndex);
 
+    /// <summary>Extracts an icon at an exact pixel size from an exe/ico (picks the best-fit image).</summary>
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial uint PrivateExtractIconsW(string szFileName, int nIconIndex, int cxIcon, int cyIcon,
+        out IntPtr phicon, IntPtr piconid, uint nIcons, uint flags);
+
+    /// <summary>Parses a shell parsing name (e.g. "::{CLSID}") into an item ID list. Free with CoTaskMemFree.</summary>
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int SHParseDisplayName(string pszName, IntPtr pbc, out IntPtr ppidl,
+        uint sfgaoIn, out uint psfgaoOut);
+
+    [LibraryImport("ole32.dll")]
+    public static partial void CoTaskMemFree(IntPtr pv);
+
+    public const int SM_CXSMICON = 49;
+
     // ─── GDI32 ─────────────────────────────────────────────────────────
 
     [LibraryImport("gdi32.dll")]
@@ -611,6 +649,41 @@ internal static partial class NativeMethods
     [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial IntPtr GetModuleHandleW(string lpModuleName);
 
+    // Directory change notifications (used by the Desktop fence watcher thread)
+    public const uint FILE_NOTIFY_CHANGE_FILE_NAME = 0x00000001;
+    public const uint FILE_NOTIFY_CHANGE_DIR_NAME = 0x00000002;
+    public const uint WAIT_OBJECT_0 = 0x00000000;
+    public const uint INFINITE = 0xFFFFFFFF;
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    public static partial IntPtr FindFirstChangeNotificationW(string lpPathName,
+        [MarshalAs(UnmanagedType.Bool)] bool bWatchSubtree, uint dwNotifyFilter);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool FindNextChangeNotification(IntPtr hChangeHandle);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool FindCloseChangeNotification(IntPtr hChangeHandle);
+
+    [LibraryImport("kernel32.dll")]
+    public static unsafe partial uint WaitForMultipleObjects(uint nCount, IntPtr* lpHandles,
+        [MarshalAs(UnmanagedType.Bool)] bool bWaitAll, uint dwMilliseconds);
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    public static partial IntPtr CreateEventW(IntPtr lpEventAttributes,
+        [MarshalAs(UnmanagedType.Bool)] bool bManualReset,
+        [MarshalAs(UnmanagedType.Bool)] bool bInitialState, string? lpName);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetEvent(IntPtr hEvent);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool CloseHandle(IntPtr hObject);
+
     // ─── DWM ───────────────────────────────────────────────────────────
 
     [LibraryImport("dwmapi.dll")]
@@ -699,6 +772,13 @@ internal static partial class NativeMethods
     public const uint SHGFI_LARGEICON = 0x000000000;
     public const uint SHGFI_USEFILEATTRIBUTES = 0x000000010;
     public const uint SHGFI_SYSICONINDEX = 0x000004000;
+    public const uint SHGFI_PIDL = 0x000000008;
+    public const uint SHGFI_DISPLAYNAME = 0x000000200;
+
+    /// <summary>SHGetFileInfoW overload taking an item ID list (pass SHGFI_PIDL) instead of a path.</summary>
+    [LibraryImport("shell32.dll", EntryPoint = "SHGetFileInfoW")]
+    public static partial int SHGetFileInfoPidl(IntPtr pidl, uint dwFileAttributes,
+        ref SHFILEINFOW psfi, uint cbSizeFileInfo, uint uFlags);
 
     // ─── SHGetImageList (48px / 256px icons) ───────────────────────────
     // SHIL_EXTRALARGE = 2 gives the 48x48 icon image list

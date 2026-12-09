@@ -7,3 +7,6 @@ publish/
 .vs/
 *.DotSettings
 *.DotSettings.user
+__pycache__/
+*.pyc
+/tools/

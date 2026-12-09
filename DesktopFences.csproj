@@ -13,6 +13,7 @@
     <AssemblyName>DesktopFences</AssemblyName>
     <RootNamespace>DesktopFences</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\DesktopFences.ico</ApplicationIcon>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
 

@@ -146,7 +146,7 @@ internal sealed class Renderer : IDisposable
         if (editMode && isHovered)
             DrawRoundedRectOutline(x, y, w, h, radius, 0xC0, 100, 140, 255); // blue highlight
         else
-            DrawRoundedRectOutline(x, y, w, h, radius, 0xB0, 120, 120, 135); // visible gray
+            DrawRoundedRectOutline(x, y, w, h, radius, 0x68, 120, 120, 135); // soft gray (~41% opacity)
 
         // Title bar background — same as original
         DrawRoundedRectFilled(x + 1, y + 1, w - 2, FenceData.TitleBarHeight, radius, 0x50, 40, 40, 48);

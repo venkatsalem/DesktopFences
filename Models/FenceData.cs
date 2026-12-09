@@ -64,9 +64,43 @@ public sealed class FenceData
     [JsonPropertyName("noteText")]
     public string? NoteText { get; set; }
 
+    /// <summary>
+    /// Fence kind. null = a normal user-managed fence; "desktop" = the live Desktop fence
+    /// whose items mirror the real desktop folders (see DesktopFenceService).
+    /// </summary>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; set; }
+
+    public const string DesktopKind = "desktop";
+
     // Runtime-only
     [JsonIgnore]
+    public bool IsDesktop => Kind == DesktopKind;
+
+    /// <summary>True when the last "Collapse All" (not the user) collapsed this fence.</summary>
+    [JsonIgnore]
+    public bool CollapsedByBulk { get; set; }
+
+    [JsonIgnore]
     public int ExpandedHeight { get; set; } = 340;
+
+    /// <summary>Collapses to the title bar, remembering the full height. No-op if already collapsed.</summary>
+    public void Collapse()
+    {
+        CollapsedByBulk = false;
+        if (Collapsed) return;
+        ExpandedHeight = Height;
+        Collapsed = true;
+    }
+
+    /// <summary>Restores the full height. No-op if not collapsed.</summary>
+    public void Expand()
+    {
+        CollapsedByBulk = false;
+        if (!Collapsed) return;
+        Collapsed = false;
+        Height = ExpandedHeight;
+    }
 
     [JsonIgnore]
     public const int TitleBarHeight = 32;
@@ -250,6 +284,52 @@ public sealed class AppConfig
 
     [JsonPropertyName("startWithWindows")]
     public bool StartWithWindows { get; set; }
+
+    /// <summary>
+    /// When true, the native Explorer desktop icons are hidden and the Desktop fence
+    /// shows them instead. Volatile on the Explorer side (nothing is written to Windows
+    /// settings), so a crash can never leave icons permanently hidden.
+    /// </summary>
+    [JsonPropertyName("hideDesktopIcons")]
+    public bool HideDesktopIcons { get; set; }
+
+    [JsonIgnore]
+    public FenceData? DesktopFence => Fences.Find(f => f.IsDesktop);
+
+    /// <summary>True if at least one fence is currently expanded.</summary>
+    public bool AnyFenceExpanded()
+    {
+        foreach (var f in Fences)
+            if (!f.Collapsed) return true;
+        return false;
+    }
+
+    public void CollapseAllFences()
+    {
+        foreach (var f in Fences)
+        {
+            if (f.Collapsed) continue;
+            f.Collapse();
+            f.CollapsedByBulk = true;
+        }
+    }
+
+    /// <summary>
+    /// Expands the fences that CollapseAllFences collapsed. If none are marked (e.g. after a
+    /// restart) every collapsed fence is expanded, so the command is never a silent no-op.
+    /// </summary>
+    public void ExpandAllFences()
+    {
+        bool anyBulk = false;
+        foreach (var f in Fences)
+            if (f.Collapsed && f.CollapsedByBulk) { anyBulk = true; break; }
+
+        foreach (var f in Fences)
+        {
+            if (f.Collapsed && (!anyBulk || f.CollapsedByBulk))
+                f.Expand();
+        }
+    }
 }
 
 // Source generator for AOT-compatible JSON serialization
