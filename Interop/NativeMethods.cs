@@ -780,6 +780,30 @@ internal static partial class NativeMethods
     public static partial int SHGetFileInfoPidl(IntPtr pidl, uint dwFileAttributes,
         ref SHFILEINFOW psfi, uint cbSizeFileInfo, uint uFlags);
 
+    // ─── SHFileOperationW (move to Recycle Bin) ────────────────────────
+    public const uint FO_DELETE = 0x0003;
+    public const ushort FOF_ALLOWUNDO = 0x0040;
+    public const ushort FOF_NOCONFIRMATION = 0x0010;
+    public const uint MB_YESNO = 0x00000004;
+    public const int IDYES = 6;
+    public const uint MB_ICONQUESTION = 0x00000020;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SHFILEOPSTRUCTW
+    {
+        public IntPtr hwnd;
+        public uint wFunc;
+        public IntPtr pFrom;   // double-null-terminated list of paths
+        public IntPtr pTo;
+        public ushort fFlags;
+        public int fAnyOperationsAborted;
+        public IntPtr hNameMappings;
+        public IntPtr lpszProgressTitle;
+    }
+
+    [LibraryImport("shell32.dll", EntryPoint = "SHFileOperationW")]
+    public static partial int SHFileOperationW(ref SHFILEOPSTRUCTW lpFileOp);
+
     // ─── SHGetImageList (48px / 256px icons) ───────────────────────────
     // SHIL_EXTRALARGE = 2 gives the 48x48 icon image list
     public const int SHIL_LARGE = 0;

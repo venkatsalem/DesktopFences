@@ -174,10 +174,33 @@ internal sealed class DesktopFenceService : IDisposable
     public static bool CanRename(ShortcutItem sc) =>
         (sc.Type == "file" || sc.Type == "folder") && IsDesktopItem(sc);
 
+    /// <summary>Same condition as renaming: only real desktop files/folders may be deleted from the fence.</summary>
+    public static bool CanDelete(ShortcutItem sc) => CanRename(sc);
+
+    // Extensions Explorer never shows (so the user never types them); they're kept automatically.
+    private static bool IsHiddenExtension(string ext) =>
+        ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase) ||
+        ext.Equals(".url", StringComparison.OrdinalIgnoreCase) ||
+        ext.Equals(".pif", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The name to pre-fill in the rename box: the full file name, extension included.</summary>
+    public static string GetEditableName(ShortcutItem sc)
+    {
+        string name = Path.GetFileName(sc.Target);
+        if (string.IsNullOrEmpty(name)) return sc.Name;
+        if (File.Exists(sc.Target))
+        {
+            string ext = Path.GetExtension(name);
+            if (IsHiddenExtension(ext)) name = name[..^ext.Length];
+        }
+        return name;
+    }
+
     /// <summary>
-    /// Renames the real file/folder on the desktop and updates the item to point at it. The extension
-    /// is preserved (the fence shows names without it). Never overwrites: fails if the name is taken.
-    /// Returns false, changing nothing, on any problem (invalid name, name taken, file in use, ...).
+    /// Renames the real file/folder on the desktop and updates the item to point at it. The new name is
+    /// the full file name as typed (extension included, so it can be changed); only the extensions
+    /// Explorer hides (.lnk/.url/.pif) are kept automatically. Never overwrites: fails if the name is
+    /// taken. Returns false, changing nothing, on any problem (invalid name, name taken, file in use...).
     /// </summary>
     public static bool TryRename(ShortcutItem sc, string newName)
     {
@@ -188,6 +211,35 @@ internal sealed class DesktopFenceService : IDisposable
         sc.Target = newPath;
         sc.Name = isDir ? Path.GetFileName(newPath) : Path.GetFileNameWithoutExtension(newPath);
         return true;
+    }
+
+    /// <summary>
+    /// Moves the real desktop file/folder to the Recycle Bin (recoverable). The caller confirms with the
+    /// user first. Returns true if the item is gone afterwards.
+    /// </summary>
+    public static bool TryRecycle(IntPtr owner, ShortcutItem sc)
+    {
+        if (!CanDelete(sc)) return false;
+        string path = sc.Target;
+        if (!File.Exists(path) && !Directory.Exists(path)) return true; // already gone
+
+        // pFrom must be double-null-terminated.
+        IntPtr from = System.Runtime.InteropServices.Marshal.StringToHGlobalUni(path + "\0");
+        try
+        {
+            var op = new SHFILEOPSTRUCTW
+            {
+                hwnd = owner,
+                wFunc = FO_DELETE,
+                pFrom = from,
+                fFlags = (ushort)(FOF_ALLOWUNDO | FOF_NOCONFIRMATION),
+            };
+            SHFileOperationW(ref op);
+        }
+        catch { }
+        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(from); }
+
+        return !File.Exists(path) && !Directory.Exists(path);
     }
 
     internal static bool RenameOnDisk(string oldPath, string newName, out string newPath)
@@ -204,13 +256,14 @@ internal sealed class DesktopFenceService : IDisposable
             if (!isDir && !File.Exists(oldPath)) return false;
 
             string dir = Path.GetDirectoryName(oldPath)!;
+            // The name is the full file name (extension included). Only extensions Explorer hides
+            // (.lnk/.url/.pif) are re-attached so a shortcut can't be broken by omission.
             string ext = isDir ? "" : Path.GetExtension(oldPath);
-            // The user sees "report", not "report.pdf" — but if they typed the extension, don't double it.
-            if (ext.Length > 0 && newName.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
-                newName = newName[..^ext.Length];
-            if (newName.Length == 0) return false;
+            if (ext.Length > 0 && IsHiddenExtension(ext) &&
+                !newName.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+                newName += ext;
 
-            string candidate = Path.Combine(dir, newName + ext);
+            string candidate = Path.Combine(dir, newName);
             if (string.Equals(candidate, oldPath, StringComparison.Ordinal)) return false; // unchanged
 
             bool caseOnly = string.Equals(candidate, oldPath, StringComparison.OrdinalIgnoreCase);

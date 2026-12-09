@@ -443,58 +443,90 @@ internal sealed class InputHandler
         const nuint CMD_PACK_GRID = 11;
         const nuint CMD_SORT_AZ = 12;
         const nuint CMD_RENAME_ITEM = 13;
+        const nuint CMD_OPEN_ITEM = 14;
+        const nuint CMD_DELETE_ITEM = 15;
 
         uint menuPos = 0;
-        InsertMenuW(menu, menuPos++, MF_STRING, CMD_NEW_FENCE, "New Fence");
-        InsertMenuW(menu, menuPos++, MF_SEPARATOR, 0, null);
+        // Separators only go between groups, so the menu never starts or ends with a line.
+        void AddItem(nuint id, string text)
+        {
+            InsertMenuW(menu, menuPos++, MF_STRING, id, text);
+        }
+        void AddGroupBreak()
+        {
+            if (menuPos > 0)
+                InsertMenuW(menu, menuPos++, MF_SEPARATOR, 0, null);
+        }
 
         bool canOpenFileLocation = false;
         bool canRenameItem = false;
+        bool canDeleteItem = false;
         bool isDesktopFence = hit.Fence?.IsDesktop == true;
-        if (hit.Fence != null)
+        bool onItem = hit.Fence != null && hit.Zone == HitZone.Shortcut && hit.ShortcutIndex >= 0;
+
+        if (onItem)
         {
-            InsertMenuW(menu, menuPos++, MF_STRING, CMD_RENAME, "Rename Fence");
-            InsertMenuW(menu, menuPos++, MF_STRING, CMD_DELETE, isDesktopFence ? "Remove Desktop Fence" : "Delete Fence");
+            // ── File-level menu: right-click on an icon acts on that icon only ──
+            var clickedSc = hit.Fence!.Shortcuts[hit.ShortcutIndex];
+            canOpenFileLocation =
+                !string.Equals(clickedSc.Type, "url", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(clickedSc.Type, "shell", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(clickedSc.Target);
+            // Real desktop files/folders can be renamed/deleted on disk, wherever the user has put them.
+            canRenameItem = DesktopFenceService.CanRename(clickedSc);
+            canDeleteItem = DesktopFenceService.CanDelete(clickedSc);
+
+            AddItem(CMD_OPEN_ITEM, "Open");
+            if (canRenameItem || canDeleteItem)
+            {
+                AddGroupBreak();
+                if (canRenameItem) AddItem(CMD_RENAME_ITEM, "Rename...");
+                if (canDeleteItem) AddItem(CMD_DELETE_ITEM, "Delete");
+            }
+            if (canOpenFileLocation)
+            {
+                AddGroupBreak();
+                AddItem(CMD_OPEN_FILE_LOCATION, "Open File Location");
+            }
+            // Desktop-fence items are the real desktop files: "Delete" above is the only removal.
+            if (!isDesktopFence)
+            {
+                AddGroupBreak();
+                AddItem(CMD_REMOVE_SHORTCUT, "Remove Shortcut");
+            }
+        }
+        else if (hit.Fence != null)
+        {
+            // ── Fence-level menu: right-click on the fence itself (title bar / background) ──
+            AddItem(CMD_RENAME, "Rename Fence");
+            // The Desktop fence is switched on/off from the tray menu only.
+            if (!isDesktopFence)
+                AddItem(CMD_DELETE, "Delete Fence");
+
             if (!isDesktopFence)
             {
                 // The Desktop fence mirrors the real desktop, so items can't be added to it by hand.
-                InsertMenuW(menu, menuPos++, MF_SEPARATOR, 0, null);
-                InsertMenuW(menu, menuPos++, MF_STRING, CMD_ADD_SHORTCUT, "Add File Shortcut...");
-                InsertMenuW(menu, menuPos++, MF_STRING, CMD_ADD_FOLDER, "Add Folder Shortcut...");
-                InsertMenuW(menu, menuPos++, MF_STRING, CMD_ADD_URL, "Add URL Shortcut...");
+                AddGroupBreak();
+                AddItem(CMD_ADD_SHORTCUT, "Add File Shortcut...");
+                AddItem(CMD_ADD_FOLDER, "Add Folder Shortcut...");
+                AddItem(CMD_ADD_URL, "Add URL Shortcut...");
             }
             if (hit.Fence.Shortcuts.Count > 1)
             {
-                InsertMenuW(menu, menuPos++, MF_SEPARATOR, 0, null);
-                InsertMenuW(menu, menuPos++, MF_STRING, CMD_PACK_GRID, "Auto-Arrange Grid");
-                InsertMenuW(menu, menuPos++, MF_STRING, CMD_SORT_AZ, "Sort Icons A–Z");
+                AddGroupBreak();
+                AddItem(CMD_PACK_GRID, "Auto-Arrange Grid");
+                AddItem(CMD_SORT_AZ, "Sort Icons A–Z");
             }
-            InsertMenuW(menu, menuPos++, MF_SEPARATOR, 0, null);
-            InsertMenuW(menu, menuPos++, MF_STRING, CMD_EDIT_NOTE, "Edit Note...");
+            AddGroupBreak();
+            AddItem(CMD_EDIT_NOTE, "Edit Note...");
             if (!string.IsNullOrEmpty(hit.Fence.NoteText))
-                InsertMenuW(menu, menuPos++, MF_STRING, CMD_CLEAR_NOTE, "Clear Note");
-
-            if (hit.Zone == HitZone.Shortcut && hit.ShortcutIndex >= 0)
-            {
-                var clickedSc = hit.Fence.Shortcuts[hit.ShortcutIndex];
-                canOpenFileLocation =
-                    !string.Equals(clickedSc.Type, "url", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(clickedSc.Type, "shell", StringComparison.OrdinalIgnoreCase) &&
-                    !string.IsNullOrWhiteSpace(clickedSc.Target);
-
-                // Real desktop files/folders can be renamed on disk, wherever the user has put them.
-                canRenameItem = DesktopFenceService.CanRename(clickedSc);
-
-                // Desktop-fence items are the real desktop files: never offer to "remove" them here.
-                if (canOpenFileLocation || canRenameItem || !isDesktopFence)
-                    InsertMenuW(menu, menuPos++, MF_SEPARATOR, 0, null);
-                if (canRenameItem)
-                    InsertMenuW(menu, menuPos++, MF_STRING, CMD_RENAME_ITEM, "Rename File...");
-                if (canOpenFileLocation)
-                    InsertMenuW(menu, menuPos++, MF_STRING, CMD_OPEN_FILE_LOCATION, "Open File Location");
-                if (!isDesktopFence)
-                    InsertMenuW(menu, menuPos++, MF_STRING, CMD_REMOVE_SHORTCUT, "Remove Shortcut");
-            }
+                AddItem(CMD_CLEAR_NOTE, "Clear Note");
+            AddGroupBreak();
+            AddItem(CMD_NEW_FENCE, "New Fence");
+        }
+        else
+        {
+            AddItem(CMD_NEW_FENCE, "New Fence");
         }
 
         SetForegroundWindow(_hwnd);
@@ -510,8 +542,7 @@ internal sealed class InputHandler
             case CMD_RENAME when hit.Fence != null:
                 StartTitleEdit(hit.Fence);
                 break;
-            case CMD_DELETE when hit.Fence != null:
-                bool wasDesktopFence = hit.Fence.IsDesktop;
+            case CMD_DELETE when hit.Fence != null && !hit.Fence.IsDesktop:
                 _config.Fences.Remove(hit.Fence);
                 // Destroy cached icons
                 foreach (var sc in hit.Fence.Shortcuts)
@@ -519,7 +550,6 @@ internal sealed class InputHandler
                     if (sc.CachedIcon != IntPtr.Zero)
                         DestroyIcon(sc.CachedIcon);
                 }
-                if (wasDesktopFence) DesktopFenceDeleted?.Invoke();
                 _saveConfig();
                 _requestRedraw();
                 break;
@@ -549,6 +579,12 @@ internal sealed class InputHandler
                 hit.Fence.NoteText = null;
                 _saveConfig();
                 _requestRedraw();
+                break;
+            case CMD_OPEN_ITEM when onItem:
+                LaunchShortcut(hit.Fence!.Shortcuts[hit.ShortcutIndex]);
+                break;
+            case CMD_DELETE_ITEM when canDeleteItem && hit.Fence != null && hit.ShortcutIndex >= 0:
+                DeleteDesktopItem(hit.Fence, hit.Fence.Shortcuts[hit.ShortcutIndex]);
                 break;
             case CMD_RENAME_ITEM when canRenameItem && hit.Fence != null && hit.ShortcutIndex >= 0:
                 RenameDesktopItem(hit.Fence.Shortcuts[hit.ShortcutIndex]);
@@ -763,7 +799,8 @@ internal sealed class InputHandler
     /// <summary>Asks for a new name and renames the real file/folder on the desktop.</summary>
     private void RenameDesktopItem(ShortcutItem sc)
     {
-        var input = TextInputDialog.Show(_hwnd, "Rename", "New name (the real file on your desktop is renamed):", sc.Name);
+        string current = DesktopFenceService.GetEditableName(sc);
+        var input = TextInputDialog.Show(_hwnd, "Rename", "File name (the real file on your desktop is renamed):", current);
         if (string.IsNullOrWhiteSpace(input)) return;
 
         if (DesktopFenceService.TryRename(sc, input))
@@ -772,11 +809,33 @@ internal sealed class InputHandler
             _saveConfig();
             _requestRedraw();
         }
-        else if (!string.Equals(input.Trim(), sc.Name, StringComparison.Ordinal))
+        else if (!string.Equals(input.Trim(), current, StringComparison.Ordinal))
         {
             MessageBoxW(_hwnd,
                 "The file could not be renamed.\n\nThe name may be invalid or already used, or the file may be open in another program.",
                 "Rename", MB_OK | MB_ICONWARNING);
+        }
+    }
+
+    /// <summary>Asks for confirmation, then moves the real desktop file/folder to the Recycle Bin.</summary>
+    private void DeleteDesktopItem(FenceData fence, ShortcutItem sc)
+    {
+        string file = Path.GetFileName(sc.Target);
+        int answer = MessageBoxW(_hwnd,
+            $"Move \"{file}\" to the Recycle Bin?\n\nThis deletes the real file from your desktop (you can restore it from the Recycle Bin).",
+            "Delete", MB_YESNO | MB_ICONQUESTION);
+        if (answer != IDYES) return;
+
+        if (DesktopFenceService.TryRecycle(_hwnd, sc))
+        {
+            if (sc.CachedIcon != IntPtr.Zero)
+            {
+                DestroyIcon(sc.CachedIcon);
+                sc.CachedIcon = IntPtr.Zero;
+            }
+            fence.Shortcuts.Remove(sc);
+            _saveConfig();
+            _requestRedraw();
         }
     }
 

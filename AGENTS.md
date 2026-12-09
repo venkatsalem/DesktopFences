@@ -149,7 +149,7 @@ The same hit-test is used for cursor updates, mouse interaction, and `WM_NCHITTE
 - **Never add a timer for rendering.** The only permitted timer use would be for animations, which are not currently implemented.
 
 ### Desktop Fence Rules
-- The fence with `kind: "desktop"` is a *reference view* of the real desktop. Never move or delete desktop files from it. The only on-disk change allowed is an explicit user "Rename File..." (`DesktopFenceService.TryRename`), which is limited to files/folders directly in a desktop folder and never overwrites.
+- The fence with `kind: "desktop"` is a *reference view* of the real desktop. Never move desktop files from it. The only on-disk changes allowed are explicit user actions on a single item, limited to files/folders directly in a desktop folder: "Rename..." (`TryRename`, full file name incl. extension, never overwrites) and "Delete" (`TryRecycle`, after a confirmation, to the Recycle Bin only — never permanent). The Desktop fence is created/removed only from the tray menu; its fence-level context menu has no delete.
 - Each desktop item belongs to exactly one fence. `DesktopFenceService.Sync()` skips items already placed in another fence and purges items that no longer exist on the desktop.
 - Native icons are hidden only via `ShowWindow` on Explorer's `SysListView32` (volatile). Do **not** use Explorer's persistent "Show desktop icons" command — a crash could leave the user with no icons.
 - Only restore icons on exit/disable when `AppConfig.HideDesktopIcons` is true (never override a user's own Explorer setting).
@@ -259,7 +259,9 @@ No automated test framework is included (test frameworks would add dependencies 
 - [ ] Exiting the app restores native icons; relaunching re-hides them if the option is on
 - [ ] New/deleted file on the desktop appears/disappears in the Desktop fence
 - [ ] Dragging a desktop item to another fence removes it from the Desktop fence; dragging back returns it
-- [ ] "Rename File..." on a desktop item renames the real file (extension kept, no overwrite); not offered for Recycle Bin/This PC or for shortcuts to files outside the desktop
+- [ ] Right-click on an icon shows the file menu (Open / Rename... / Delete / Open File Location); right-click on the fence shows the fence menu; neither starts with a separator
+- [ ] "Rename..." on a desktop item shows the full file name with extension and renames the real file (no overwrite); not offered for Recycle Bin/This PC or for shortcuts to files outside the desktop
+- [ ] "Delete" on a desktop item asks for confirmation, then moves the real file to the Recycle Bin and removes it from the fence
 - [ ] Non-desktop shortcuts cannot be dropped into the Desktop fence; "Remove Shortcut" is not offered there
 - [ ] Restarting explorer.exe brings the tray icon back (and re-hides desktop icons if enabled)
 - [ ] Click on empty area passes through to desktop
