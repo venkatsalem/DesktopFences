@@ -83,6 +83,16 @@ Output: `bin/Release/net8.0-windows/win-x64/publish/DesktopFences.exe`
 
 The AOT-compiled executable starts instantly with no JIT overhead and targets < 20MB runtime memory.
 
+### Install / Update
+```powershell
+.\deploy.ps1              # publish, install, relaunch
+.\deploy.ps1 -SkipBuild   # install the exe already published
+```
+
+`deploy.ps1` publishes the Release build, stops the running instance, copies the single-file exe to `%LOCALAPPDATA%\Programs\DesktopFences\DesktopFences.exe`, points an existing "Start with Windows" entry at that copy, and relaunches it. It never enables autostart on its own.
+
+Run the **installed** copy rather than the one in `bin\...\publish`. The install folder is outside the repository, so cleaning or deleting `bin/` cannot break login startup, and the config in `%APPDATA%\DesktopFences\config.json` is shared by both copies.
+
 ---
 
 ## Project Structure
@@ -105,6 +115,8 @@ DesktopFences/
 
   Rendering/
     Renderer.cs               32-bit ARGB DIB rendering + UpdateLayeredWindow
+
+  deploy.ps1                  Publish + install + relaunch (see Install / Update)
 
   Core/
     OverlayWindow.cs          Always-on-bottom layered window + WndProc dispatch
@@ -180,6 +192,7 @@ If the config file is corrupted or missing, the app creates a fresh default with
 | Replace desktop icons with a fence | System tray > "Show Desktop Icons in Fence" (checked = on) |
 | Organise a desktop item | Drag it from the Desktop fence into any fence (and back) |
 | Start with Windows | System tray > "Start with Windows" |
+| Update the installed copy | `.\deploy.ps1` (or `-SkipBuild` to install the current publish output) |
 | Exit | System tray > "Exit" |
 
 ---

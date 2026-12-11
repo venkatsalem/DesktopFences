@@ -110,6 +110,16 @@ The same hit-test is used for cursor updates, mouse interaction, and `WM_NCHITTE
 | `TextInputDialog.cs` | Modal text input | Dialog window handles |
 | `RegistryStartup.cs` | Startup registry key | HKCU Run key |
 | `Program.cs` | Entry point | Nothing directly |
+| `deploy.ps1` | Build + install into `%LOCALAPPDATA%\Programs\DesktopFences` | The installed exe, its startup entry |
+
+---
+
+## Deployment
+
+- `deploy.ps1` is the supported way to ship a build: publish Release (AOT), stop the running instance, copy the single-file exe to `%LOCALAPPDATA%\Programs\DesktopFences\DesktopFences.exe`, repair an existing HKCU Run entry, relaunch.
+- The **installed** copy is what "Start with Windows" must point at. Never leave the HKCU Run value pointing into `bin\`: `dotnet clean` or deleting `bin/` then breaks login startup silently.
+- `RegistryStartup.SetStartWithWindows` stores `Environment.ProcessPath`, so ticking the tray option while running the `bin` exe repoints autostart there. Only change that setting while the installed copy is running.
+- `%APPDATA%\DesktopFences\config.json` is shared by every copy, so switching between them keeps the user's layout.
 
 ---
 
