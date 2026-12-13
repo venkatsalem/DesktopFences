@@ -50,7 +50,7 @@ public sealed class FenceData
     public int Y { get; set; }
 
     [JsonPropertyName("width")]
-    public int Width { get; set; } = 380;
+    public int Width { get; set; } = WidthForColumns(4);
 
     [JsonPropertyName("height")]
     public int Height { get; set; } = 340;
@@ -120,12 +120,30 @@ public sealed class FenceData
     [JsonIgnore]
     public const int IconCellHeight = IconSize + IconPadding * 2 + 16; // extra height for 2-line text
 
+    /// <summary>
+    /// Narrowest a fence may be dragged: exactly one icon column plus its padding, so a
+    /// single-column fence has no dead space on the right.
+    /// </summary>
+    [JsonIgnore]
+    public const int MinWidth = IconPadding * 2 + IconCellWidth;
+
+    /// <summary>Shortest a fence may be dragged.</summary>
+    [JsonIgnore]
+    public const int MinHeight = 80;
+
     /// <summary>Gets the actual display height considering collapsed state.</summary>
     [JsonIgnore]
     public int DisplayHeight => Collapsed ? CollapsedHeight : Height;
 
-    public int GetGridColumns() =>
-        Math.Max(1, (Width - IconPadding * 2) / IconCellWidth);
+    /// <summary>Icon columns that fit in <paramref name="width"/> (at least one).</summary>
+    public static int ColumnsForWidth(int width) =>
+        Math.Max(1, (width - IconPadding * 2) / IconCellWidth);
+
+    /// <summary>Exact fence width for <paramref name="cols"/> icon columns, with no dead space.</summary>
+    public static int WidthForColumns(int cols) =>
+        IconPadding * 2 + Math.Max(1, cols) * IconCellWidth;
+
+    public int GetGridColumns() => ColumnsForWidth(Width);
 
     public int GetMaxVisibleRow() =>
         Math.Max(0, (DisplayHeight - (TitleBarHeight + 4) - IconCellHeight) / IconCellHeight);

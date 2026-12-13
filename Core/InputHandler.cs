@@ -164,6 +164,15 @@ internal sealed class InputHandler
         return result;
     }
 
+    /// <summary>
+    /// Snaps a width being dragged to whole icon columns (at least one), so a fence never
+    /// keeps a dead strip on the right of its last column. Columns only change when the
+    /// dragged edge crosses a column boundary, which makes width resizing slightly sticky
+    /// but always exact. Widths that start off-grid (older configs) tighten on first resize.
+    /// </summary>
+    private static int SnapWidth(int width) =>
+        FenceData.WidthForColumns(FenceData.ColumnsForWidth(width));
+
     public void OnMouseMove(int mx, int my)
     {
         if (_isDragging && _dragFence != null)
@@ -179,37 +188,37 @@ internal sealed class InputHandler
                     break;
 
                 case DragMode.ResizeRight:
-                    _dragFence.Width = Math.Max(150, _dragFenceStartW + dx);
+                    _dragFence.Width = SnapWidth(_dragFenceStartW + dx);
                     if (!_dragFence.Collapsed) _dragFence.ExpandedHeight = _dragFence.Height;
                     break;
 
                 case DragMode.ResizeBottom:
-                    _dragFence.Height = Math.Max(80, _dragFenceStartH + dy);
+                    _dragFence.Height = Math.Max(FenceData.MinHeight, _dragFenceStartH + dy);
                     _dragFence.ExpandedHeight = _dragFence.Height;
                     break;
 
                 case DragMode.ResizeLeft:
-                    int newW = Math.Max(150, _dragFenceStartW - dx);
+                    int newW = SnapWidth(_dragFenceStartW - dx);
                     _dragFence.X = _dragFenceStartX + _dragFenceStartW - newW;
                     _dragFence.Width = newW;
                     break;
 
                 case DragMode.ResizeTop:
-                    int newH = Math.Max(80, _dragFenceStartH - dy);
+                    int newH = Math.Max(FenceData.MinHeight, _dragFenceStartH - dy);
                     _dragFence.Y = _dragFenceStartY + _dragFenceStartH - newH;
                     _dragFence.Height = newH;
                     _dragFence.ExpandedHeight = _dragFence.Height;
                     break;
 
                 case DragMode.ResizeBottomRight:
-                    _dragFence.Width = Math.Max(150, _dragFenceStartW + dx);
-                    _dragFence.Height = Math.Max(80, _dragFenceStartH + dy);
+                    _dragFence.Width = SnapWidth(_dragFenceStartW + dx);
+                    _dragFence.Height = Math.Max(FenceData.MinHeight, _dragFenceStartH + dy);
                     _dragFence.ExpandedHeight = _dragFence.Height;
                     break;
 
                 case DragMode.ResizeTopLeft:
-                    int nw2 = Math.Max(150, _dragFenceStartW - dx);
-                    int nh2 = Math.Max(80, _dragFenceStartH - dy);
+                    int nw2 = SnapWidth(_dragFenceStartW - dx);
+                    int nh2 = Math.Max(FenceData.MinHeight, _dragFenceStartH - dy);
                     _dragFence.X = _dragFenceStartX + _dragFenceStartW - nw2;
                     _dragFence.Y = _dragFenceStartY + _dragFenceStartH - nh2;
                     _dragFence.Width = nw2;
@@ -218,18 +227,18 @@ internal sealed class InputHandler
                     break;
 
                 case DragMode.ResizeTopRight:
-                    _dragFence.Width = Math.Max(150, _dragFenceStartW + dx);
-                    int nh3 = Math.Max(80, _dragFenceStartH - dy);
+                    _dragFence.Width = SnapWidth(_dragFenceStartW + dx);
+                    int nh3 = Math.Max(FenceData.MinHeight, _dragFenceStartH - dy);
                     _dragFence.Y = _dragFenceStartY + _dragFenceStartH - nh3;
                     _dragFence.Height = nh3;
                     _dragFence.ExpandedHeight = _dragFence.Height;
                     break;
 
                 case DragMode.ResizeBottomLeft:
-                    int nw4 = Math.Max(150, _dragFenceStartW - dx);
+                    int nw4 = SnapWidth(_dragFenceStartW - dx);
                     _dragFence.X = _dragFenceStartX + _dragFenceStartW - nw4;
                     _dragFence.Width = nw4;
-                    _dragFence.Height = Math.Max(80, _dragFenceStartH + dy);
+                    _dragFence.Height = Math.Max(FenceData.MinHeight, _dragFenceStartH + dy);
                     _dragFence.ExpandedHeight = _dragFence.Height;
                     break;
             }
@@ -656,7 +665,7 @@ internal sealed class InputHandler
             Title = "New Fence",
             X = mx - 50,
             Y = my - 20,
-            Width = 300,
+            Width = FenceData.WidthForColumns(3),
             Height = 250,
             ExpandedHeight = 250
         };

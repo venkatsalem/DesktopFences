@@ -63,7 +63,7 @@ internal sealed class DesktopFenceService : IDisposable
         int count = Enumerate()?.Count ?? 0;
         const int cols = 8;
         int rows = Math.Max(2, (count + cols - 1) / cols);
-        int width = FenceData.IconPadding * 2 + cols * FenceData.IconCellWidth;
+        int width = FenceData.WidthForColumns(cols);
         int height = FenceData.TitleBarHeight + 4 + rows * FenceData.IconCellHeight + FenceData.IconPadding;
 
         int screenW = GetSystemMetrics(0);

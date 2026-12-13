@@ -252,7 +252,7 @@ No automated test framework is included (test frameworks would add dependencies 
 - [ ] Right-click creates a new fence at cursor position
 - [ ] Fence title inline editing (type, backspace, enter, escape)
 - [ ] Drag fence by title bar to reposition
-- [ ] Resize from all 8 edges/corners, respects min size
+- [ ] Resize from all 8 edges/corners, respects min size (`FenceData.MinWidth` = one icon column, 104 px; `MinHeight` = 80 px) and snaps width to whole icon columns (`InputHandler.SnapWidth`), so no dead strip is left right of the last column
 - [ ] Double-click title bar collapses/expands
 - [ ] Add file shortcut shows Open File dialog, icon loads
 - [ ] Add URL shortcut shows text input dialog

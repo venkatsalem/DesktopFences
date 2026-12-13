@@ -24,7 +24,8 @@ This application makes **zero network connections**. No telemetry, no update che
 ### Fence Management
 - Create, rename, and delete fences via right-click context menu
 - Drag fences by their title bar to reposition
-- Resize from all 8 directions (4 edges + 4 corners, min 150x80)
+- Resize from all 8 directions (4 edges + 4 corners, min 104x80 - narrow enough for a single icon column)
+- Width resizes snap to whole icon columns, so a fence never keeps a dead strip right of its last column
 - Double-click title bar to collapse/expand (indicator: `[+]` / `[-]`)
 - Semi-transparent dark-themed rounded rectangles with anti-aliased edges
 
@@ -223,11 +224,11 @@ Uses `System.Text.Json` source generators (`JsonSerializerContext`) for full AOT
 | Constant | Value | Purpose |
 |----------|-------|---------|
 | Title bar height | 32 px | Fence title/drag area |
-| Icon size | 32 px | Shortcut icon dimensions |
-| Icon cell size | 48 px | Grid cell (icon + padding) |
+| Icon size | 48 px | Shortcut icon dimensions |
+| Icon cell size | 76 × 92 px | Grid cell (48 px icon + 14 px padding, extra height for a 2-line label) |
 | Corner radius | 12 px | Rounded rectangle corners |
 | Resize margin | 6 px | Hit-test zone for edge resize |
-| Min fence width | 150 px | Resize constraint |
+| Min fence width | 104 px | Exactly one icon column (2 × padding + cell) |
 | Min fence height | 80 px | Resize constraint |
 | Font | Segoe UI | System font, multiple weights |
 
