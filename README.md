@@ -27,6 +27,7 @@ This application makes **zero network connections**. No telemetry, no update che
 - Resize from all 8 directions (4 edges + 4 corners, min 104x80 - narrow enough for a single icon column)
 - Width resizes snap to whole icon columns, so a fence never keeps a dead strip right of its last column
 - Double-click title bar to collapse/expand (indicator: `[+]` / `[-]`)
+- Right-click a fence for "Collapse Fence" / "Expand Fence" and "Collapse All Fences" / "Expand All Fences"
 - Semi-transparent dark-themed rounded rectangles with anti-aliased edges
 
 ### Shortcut Management
@@ -178,7 +179,7 @@ If the config file is corrupted or missing, the app creates a fresh default with
 | Create a fence | Right-click empty area > "New Fence" |
 | Move a fence | Drag the title bar (edit mode) |
 | Resize a fence | Drag any edge or corner (edit mode) |
-| Collapse/expand | Double-click the title bar |
+| Collapse/expand | Double-click the title bar, or right-click the fence > "Collapse Fence" / "Expand Fence" |
 | Add file shortcut | Right-click fence > "Add File Shortcut..." |
 | Add folder shortcut | Right-click fence > "Add Folder Shortcut..." |
 | Add URL shortcut | Right-click fence > "Add URL Shortcut..." |
@@ -188,7 +189,7 @@ If the config file is corrupted or missing, the app creates a fresh default with
 | Rename a fence | Right-click fence > "Rename Fence" |
 | Delete a fence | Right-click fence > "Delete Fence" |
 | Toggle edit mode | System tray > "Edit Mode" (or double-click tray icon) |
-| Collapse / expand every fence | System tray > "Collapse All Fences" / "Expand All Fences" |
+| Collapse / expand every fence | System tray > "Collapse All Fences" / "Expand All Fences", or right-click any fence > same items |
 | Hide every fence (quick clean desktop) | System tray > "Hide Fences" |
 | Replace desktop icons with a fence | System tray > "Show Desktop Icons in Fence" (checked = on) |
 | Organise a desktop item | Drag it from the Desktop fence into any fence (and back) |

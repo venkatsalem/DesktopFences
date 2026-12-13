@@ -454,6 +454,8 @@ internal sealed class InputHandler
         const nuint CMD_RENAME_ITEM = 13;
         const nuint CMD_OPEN_ITEM = 14;
         const nuint CMD_DELETE_ITEM = 15;
+        const nuint CMD_TOGGLE_COLLAPSE = 16;
+        const nuint CMD_TOGGLE_COLLAPSE_ALL = 17;
 
         uint menuPos = 0;
         // Separators only go between groups, so the menu never starts or ends with a line.
@@ -507,6 +509,11 @@ internal sealed class InputHandler
         else if (hit.Fence != null)
         {
             // ── Fence-level menu: right-click on the fence itself (title bar / background) ──
+            // Collapse comes first: it is the quickest way to get a fence out of the way.
+            AddItem(CMD_TOGGLE_COLLAPSE, hit.Fence.Collapsed ? "Expand Fence" : "Collapse Fence");
+            AddItem(CMD_TOGGLE_COLLAPSE_ALL, _config.AnyFenceExpanded() ? "Collapse All Fences" : "Expand All Fences");
+
+            AddGroupBreak();
             AddItem(CMD_RENAME, "Rename Fence");
             // The Desktop fence is switched on/off from the tray menu only.
             if (!isDesktopFence)
@@ -550,6 +557,20 @@ internal sealed class InputHandler
                 break;
             case CMD_RENAME when hit.Fence != null:
                 StartTitleEdit(hit.Fence);
+                break;
+            case CMD_TOGGLE_COLLAPSE when hit.Fence != null:
+                if (hit.Fence.Collapsed) hit.Fence.Expand();
+                else hit.Fence.Collapse();
+                _saveConfig();
+                _requestRedraw();
+                break;
+            case CMD_TOGGLE_COLLAPSE_ALL:
+                // Same rule as the tray item: collapse everything if anything is open,
+                // otherwise reopen what the bulk collapse closed.
+                if (_config.AnyFenceExpanded()) _config.CollapseAllFences();
+                else _config.ExpandAllFences();
+                _saveConfig();
+                _requestRedraw();
                 break;
             case CMD_DELETE when hit.Fence != null && !hit.Fence.IsDesktop:
                 _config.Fences.Remove(hit.Fence);
